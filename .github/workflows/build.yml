@@ -30,11 +30,10 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: true
-          install: false
-
-      - name: Install Android Packages
-        run: |
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
       - name: Create Android Project
         run: |
@@ -57,7 +56,7 @@ jobs:
               }
           }
 
-          rootProject.name = "Play4U"
+          rootProject.name = "Play4u"
           include(":app")
           EOF
 
@@ -180,7 +179,7 @@ jobs:
       - name: Build APK
         run: gradle assembleDebug
 
-      - name: Upload APK Artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Play4U-APK
