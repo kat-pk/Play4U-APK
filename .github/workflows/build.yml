@@ -28,11 +28,18 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
 
-      - name: Create Android project
+      - name: Accept Android Licenses
+        run: yes | sdkmanager --licenses
+
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Create Android Project
         run: |
           mkdir -p app/src/main/java/com/play4u/app
-          mkdir -p app/src/main
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -42,6 +49,7 @@ jobs:
                   gradlePluginPortal()
               }
           }
+
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
@@ -49,7 +57,8 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "Play4U"
+
+          rootProject.name = "Play4u"
           include(":app")
           EOF
 
@@ -80,18 +89,24 @@ jobs:
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
               <uses-permission android:name="android.permission.INTERNET"/>
+
               <application
                   android:label="Play4U"
                   android:usesCleartextTraffic="true"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
                   <activity
                       android:name=".MainActivity"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
                       android:exported="true">
+
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
+
                   </activity>
               </application>
           </manifest>
@@ -106,9 +121,11 @@ jobs:
           import android.webkit.WebViewClient;
           import android.webkit.WebChromeClient;
           import android.webkit.CookieManager;
+          import android.webkit.WebSettings;
 
           public class MainActivity extends Activity {
-              WebView webView;
+
+              private WebView webView;
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
@@ -117,12 +134,17 @@ jobs:
                   webView = new WebView(this);
                   setContentView(webView);
 
-                  webView.getSettings().setJavaScriptEnabled(true);
-                  webView.getSettings().setDomStorageEnabled(true);
-                  webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
+                  WebSettings settings = webView.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setDatabaseEnabled(true);
+                  settings.setMediaPlaybackRequiresUserGesture(false);
+                  settings.setSupportZoom(true);
+                  settings.setBuiltInZoomControls(false);
 
-                  CookieManager.getInstance().setAcceptCookie(true);
-                  CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+                  CookieManager cookieManager = CookieManager.getInstance();
+                  cookieManager.setAcceptCookie(true);
+                  cookieManager.setAcceptThirdPartyCookies(webView, true);
 
                   webView.setWebViewClient(new WebViewClient());
                   webView.setWebChromeClient(new WebChromeClient());
@@ -145,13 +167,16 @@ jobs:
 
               @Override
               protected void onSaveInstanceState(Bundle outState) {
-                  webView.saveState(outState);
+                  if (webView != null) {
+                      webView.saveState(outState);
+                  }
                   super.onSaveInstanceState(outState);
               }
 
               @Override
               protected void onDestroy() {
                   if (webView != null) {
+                      webView.stopLoading();
                       webView.destroy();
                   }
                   super.onDestroy();
