@@ -24,7 +24,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle 8.9
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -33,11 +33,49 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: ''
+
+      - name: Install Android SDK Packages
+        run: |
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "platform-tools"
+
+      - name: Generate App Icons
+        run: |
+          python3 -m pip install Pillow
+
+          python3 - <<'PY'
+          from PIL import Image
+          import os
+
+          source = "icon.png"
+
+          if not os.path.isfile(source):
+              raise SystemExit("ERROR: icon.png missing from repository root!")
+
+          img = Image.open(source).convert("RGBA")
+
+          sizes = {
+              "mdpi": 48,
+              "hdpi": 72,
+              "xhdpi": 96,
+              "xxhdpi": 144,
+              "xxxhdpi": 192
+          }
+
+          for density, size in sizes.items():
+              folder = f"app/src/main/res/mipmap-{density}"
+              os.makedirs(folder, exist_ok=True)
+
+              resized = img.resize((size, size), Image.Resampling.LANCZOS)
+              resized.save(f"{folder}/ic_launcher.png", "PNG")
+
+          print("All launcher icon sizes generated successfully!")
+          PY
 
       - name: Create Android Project
-        shell: bash
         run: |
           mkdir -p app/src/main/java/com/play4u/app
 
@@ -58,7 +96,7 @@ jobs:
               }
           }
 
-          rootProject.name = "Play4U"
+          rootProject.name = "Play4u"
           include(":app")
           EOF
 
@@ -94,6 +132,8 @@ jobs:
 
               <application
                   android:label="Play4U"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
                   android:usesCleartextTraffic="true"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
@@ -124,7 +164,6 @@ jobs:
           import android.webkit.WebSettings;
 
           public class MainActivity extends Activity {
-
               private WebView webView;
 
               @Override
@@ -183,6 +222,11 @@ jobs:
 
       - name: Build APK
         run: gradle --no-daemon assembleDebug
+
+      - name: Verify APK
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
