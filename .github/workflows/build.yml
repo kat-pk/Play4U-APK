@@ -33,7 +33,6 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
-          packages: ''
 
       - name: Install Android SDK Packages
         run: |
@@ -45,18 +44,11 @@ jobs:
       - name: Generate App Icons
         run: |
           python3 -m pip install Pillow
-
           python3 - <<'PY'
           from PIL import Image
           import os
 
-          source = "icon.png"
-
-          if not os.path.isfile(source):
-              raise SystemExit("ERROR: icon.png missing from repository root!")
-
-          img = Image.open(source).convert("RGBA")
-
+          img = Image.open("icon.png").convert("RGBA")
           sizes = {
               "mdpi": 48,
               "hdpi": 72,
@@ -68,11 +60,9 @@ jobs:
           for density, size in sizes.items():
               folder = f"app/src/main/res/mipmap-{density}"
               os.makedirs(folder, exist_ok=True)
-
-              resized = img.resize((size, size), Image.Resampling.LANCZOS)
-              resized.save(f"{folder}/ic_launcher.png", "PNG")
-
-          print("All launcher icon sizes generated successfully!")
+              img.resize((size, size), Image.Resampling.LANCZOS).save(
+                  f"{folder}/ic_launcher.png"
+              )
           PY
 
       - name: Create Android Project
@@ -87,7 +77,6 @@ jobs:
                   gradlePluginPortal()
               }
           }
-
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
@@ -95,7 +84,6 @@ jobs:
                   mavenCentral()
               }
           }
-
           rootProject.name = "Play4u"
           include(":app")
           EOF
@@ -127,7 +115,6 @@ jobs:
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
               <uses-permission android:name="android.permission.INTERNET"/>
 
               <application
@@ -146,7 +133,6 @@ jobs:
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
-
                   </activity>
               </application>
           </manifest>
@@ -157,6 +143,12 @@ jobs:
 
           import android.app.Activity;
           import android.os.Bundle;
+          import android.content.pm.ActivityInfo;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.Window;
+          import android.view.WindowManager;
+          import android.widget.FrameLayout;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import android.webkit.WebChromeClient;
@@ -164,14 +156,31 @@ jobs:
           import android.webkit.WebSettings;
 
           public class MainActivity extends Activity {
+
               private WebView webView;
+              private FrameLayout rootLayout;
+              private FrameLayout fullscreenContainer;
+              private View fullscreenView;
+              private WebChromeClient.CustomViewCallback fullscreenCallback;
+              private int originalOrientation;
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
 
+                  originalOrientation = getRequestedOrientation();
+
+                  rootLayout = new FrameLayout(this);
+                  fullscreenContainer = new FrameLayout(this);
+
                   webView = new WebView(this);
-                  setContentView(webView);
+
+                  rootLayout.addView(webView, new FrameLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.MATCH_PARENT
+                  ));
+
+                  setContentView(rootLayout);
 
                   WebSettings settings = webView.getSettings();
                   settings.setJavaScriptEnabled(true);
@@ -183,7 +192,51 @@ jobs:
                   cookies.setAcceptThirdPartyCookies(webView, true);
 
                   webView.setWebViewClient(new WebViewClient());
-                  webView.setWebChromeClient(new WebChromeClient());
+
+                  webView.setWebChromeClient(new WebChromeClient() {
+
+                      @Override
+                      public void onShowCustomView(
+                          View view,
+                          CustomViewCallback callback
+                      ) {
+                          if (fullscreenView != null) {
+                              callback.onCustomViewHidden();
+                              return;
+                          }
+
+                          fullscreenView = view;
+                          fullscreenCallback = callback;
+
+                          webView.setVisibility(View.GONE);
+
+                          fullscreenContainer.setVisibility(View.VISIBLE);
+                          fullscreenContainer.addView(view,
+                              new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                              ));
+
+                          rootLayout.addView(fullscreenContainer,
+                              new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                              ));
+
+                          getWindow().addFlags(
+                              WindowManager.LayoutParams.FLAG_FULLSCREEN
+                          );
+
+                          setRequestedOrientation(
+                              ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                          );
+                      }
+
+                      @Override
+                      public void onHideCustomView() {
+                          hideFullscreen();
+                      }
+                  });
 
                   if (savedInstanceState != null) {
                       webView.restoreState(savedInstanceState);
@@ -192,9 +245,34 @@ jobs:
                   }
               }
 
+              private void hideFullscreen() {
+                  if (fullscreenView == null) return;
+
+                  fullscreenContainer.removeView(fullscreenView);
+                  rootLayout.removeView(fullscreenContainer);
+
+                  fullscreenContainer.setVisibility(View.GONE);
+                  fullscreenView = null;
+
+                  webView.setVisibility(View.VISIBLE);
+
+                  getWindow().clearFlags(
+                      WindowManager.LayoutParams.FLAG_FULLSCREEN
+                  );
+
+                  setRequestedOrientation(originalOrientation);
+
+                  if (fullscreenCallback != null) {
+                      fullscreenCallback.onCustomViewHidden();
+                      fullscreenCallback = null;
+                  }
+              }
+
               @Override
               public void onBackPressed() {
-                  if (webView != null && webView.canGoBack()) {
+                  if (fullscreenView != null) {
+                      hideFullscreen();
+                  } else if (webView != null && webView.canGoBack()) {
                       webView.goBack();
                   } else {
                       super.onBackPressed();
@@ -231,7 +309,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Play4U-APK
+          name: Play4u-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
