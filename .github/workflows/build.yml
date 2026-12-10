@@ -1,18 +1,23 @@
-
-name: Build Play4U APK
+name: Build StreamVault APK
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
+      - master
 
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout Repository
@@ -24,13 +29,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: true
 
@@ -41,264 +46,7 @@ jobs:
             "build-tools;35.0.0" \
             "platform-tools"
 
-      - name: Generate App Icons
-        run: |
-          python3 -m pip install Pillow
-          python3 - <<'PY'
-          from PIL import Image
-          import os
-
-          img = Image.open("icon.png").convert("RGBA")
-          sizes = {
-              "mdpi": 48,
-              "hdpi": 72,
-              "xhdpi": 96,
-              "xxhdpi": 144,
-              "xxxhdpi": 192
-          }
-
-          for density, size in sizes.items():
-              folder = f"app/src/main/res/mipmap-{density}"
-              os.makedirs(folder, exist_ok=True)
-              img.resize((size, size), Image.Resampling.LANCZOS).save(
-                  f"{folder}/ic_launcher.png"
-              )
-          PY
-
-      - name: Create Android Project
-        run: |
-          mkdir -p app/src/main/java/com/play4u/app
-
-          cat > settings.gradle <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "Play4u"
-          include(":app")
-          EOF
-
-          cat > build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application' version '8.7.3' apply false
-          }
-          EOF
-
-          cat > app/build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application'
-          }
-
-          android {
-              namespace 'com.play4u.app'
-              compileSdk 35
-
-              defaultConfig {
-                  applicationId 'com.play4u.app'
-                  minSdk 23
-                  targetSdk 35
-                  versionCode 1
-                  versionName '1.0'
-              }
-          }
-          EOF
-
-          cat > app/src/main/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET"/>
-
-              <application
-                  android:label="Play4U"
-                  android:icon="@mipmap/ic_launcher"
-                  android:roundIcon="@mipmap/ic_launcher"
-                  android:usesCleartextTraffic="true"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
-
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true"
-                      android:configChanges="orientation|screenSize|keyboardHidden">
-
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>
-          EOF
-
-          cat > app/src/main/java/com/play4u/app/MainActivity.java <<'EOF'
-          package com.play4u.app;
-
-          import android.app.Activity;
-          import android.os.Bundle;
-          import android.content.pm.ActivityInfo;
-          import android.view.View;
-          import android.view.ViewGroup;
-          import android.view.Window;
-          import android.view.WindowManager;
-          import android.widget.FrameLayout;
-          import android.webkit.WebView;
-          import android.webkit.WebViewClient;
-          import android.webkit.WebChromeClient;
-          import android.webkit.CookieManager;
-          import android.webkit.WebSettings;
-
-          public class MainActivity extends Activity {
-
-              private WebView webView;
-              private FrameLayout rootLayout;
-              private FrameLayout fullscreenContainer;
-              private View fullscreenView;
-              private WebChromeClient.CustomViewCallback fullscreenCallback;
-              private int originalOrientation;
-
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-
-                  originalOrientation = getRequestedOrientation();
-
-                  rootLayout = new FrameLayout(this);
-                  fullscreenContainer = new FrameLayout(this);
-
-                  webView = new WebView(this);
-
-                  rootLayout.addView(webView, new FrameLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.MATCH_PARENT
-                  ));
-
-                  setContentView(rootLayout);
-
-                  WebSettings settings = webView.getSettings();
-                  settings.setJavaScriptEnabled(true);
-                  settings.setDomStorageEnabled(true);
-                  settings.setMediaPlaybackRequiresUserGesture(false);
-
-                  CookieManager cookies = CookieManager.getInstance();
-                  cookies.setAcceptCookie(true);
-                  cookies.setAcceptThirdPartyCookies(webView, true);
-
-                  webView.setWebViewClient(new WebViewClient());
-
-                  webView.setWebChromeClient(new WebChromeClient() {
-
-                      @Override
-                      public void onShowCustomView(
-                          View view,
-                          CustomViewCallback callback
-                      ) {
-                          if (fullscreenView != null) {
-                              callback.onCustomViewHidden();
-                              return;
-                          }
-
-                          fullscreenView = view;
-                          fullscreenCallback = callback;
-
-                          webView.setVisibility(View.GONE);
-
-                          fullscreenContainer.setVisibility(View.VISIBLE);
-                          fullscreenContainer.addView(view,
-                              new FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                              ));
-
-                          rootLayout.addView(fullscreenContainer,
-                              new FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                              ));
-
-                          getWindow().addFlags(
-                              WindowManager.LayoutParams.FLAG_FULLSCREEN
-                          );
-
-                          setRequestedOrientation(
-                              ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                          );
-                      }
-
-                      @Override
-                      public void onHideCustomView() {
-                          hideFullscreen();
-                      }
-                  });
-
-                  if (savedInstanceState != null) {
-                      webView.restoreState(savedInstanceState);
-                  } else {
-                      webView.loadUrl("https://play4u.org/");
-                  }
-              }
-
-              private void hideFullscreen() {
-                  if (fullscreenView == null) return;
-
-                  fullscreenContainer.removeView(fullscreenView);
-                  rootLayout.removeView(fullscreenContainer);
-
-                  fullscreenContainer.setVisibility(View.GONE);
-                  fullscreenView = null;
-
-                  webView.setVisibility(View.VISIBLE);
-
-                  getWindow().clearFlags(
-                      WindowManager.LayoutParams.FLAG_FULLSCREEN
-                  );
-
-                  setRequestedOrientation(originalOrientation);
-
-                  if (fullscreenCallback != null) {
-                      fullscreenCallback.onCustomViewHidden();
-                      fullscreenCallback = null;
-                  }
-              }
-
-              @Override
-              public void onBackPressed() {
-                  if (fullscreenView != null) {
-                      hideFullscreen();
-                  } else if (webView != null && webView.canGoBack()) {
-                      webView.goBack();
-                  } else {
-                      super.onBackPressed();
-                  }
-              }
-
-              @Override
-              protected void onSaveInstanceState(Bundle outState) {
-                  if (webView != null) {
-                      webView.saveState(outState);
-                  }
-                  super.onSaveInstanceState(outState);
-              }
-
-              @Override
-              protected void onDestroy() {
-                  if (webView != null) {
-                      webView.stopLoading();
-                      webView.destroy();
-                  }
-                  super.onDestroy();
-              }
-          }
-          EOF
-
-      - name: Build APK
+      - name: Build Debug APK
         run: gradle --no-daemon assembleDebug
 
       - name: Verify APK
@@ -309,7 +57,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Play4u-APK
+          name: StreamVault-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
